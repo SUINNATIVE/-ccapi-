@@ -20,7 +20,7 @@ object GalleryExporter {
         ExifInterface.TAG_ISO_SPEED_RATINGS,
         ExifInterface.TAG_FOCAL_LENGTH,
         ExifInterface.TAG_ORIENTATION,
-        ExifInterface.TAG_DATE_TIME,
+        ExifInterface.TAG_DATETIME,
     )
 
     fun saveBitmapWithExif(
