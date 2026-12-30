@@ -31,6 +31,9 @@ class CanonCcapiClient(
     private val client: OkHttpClient
     private var pollingUrl: String? = null
 
+    @Volatile var lastError: String? = null
+        private set
+
     @Volatile private var isPolling = false
 
     init {
@@ -54,27 +57,45 @@ class CanonCcapiClient(
 
     /** Discover the CCAPI event/polling endpoint from the root capability document. */
     suspend fun connectAndDiscover(): Boolean = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("$baseUrl/ccapi").build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext false
-            val body = response.body?.string() ?: return@withContext false
-            val json = runCatching { JSONObject(body) }.getOrNull() ?: return@withContext false
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val verKey = keys.next()
-                val endpoints = json.optJSONArray(verKey) ?: continue
-                for (i in 0 until endpoints.length()) {
-                    val endpoint = endpoints.optJSONObject(i) ?: continue
-                    val path = endpoint.optString("path")
-                    val supportsGet = endpoint.optBoolean("get") ||
-                        endpoint.opt("get") == 1 ||
-                        (!endpoint.has("get") && endpoint.optString("method").equals("GET", ignoreCase = true))
-                    if (path.endsWith("/event/polling") && supportsGet) {
-                        pollingUrl = "$baseUrl$path"
-                        return@withContext true
+        lastError = null
+        try {
+            val request = Request.Builder().url("$baseUrl/ccapi").build()
+            client.newCall(request).execute().use { response ->
+                if (response.code == 401) {
+                    lastError = "相机要求认证：填写相机端设置的账号与密码"
+                    return@withContext false
+                }
+                if (!response.isSuccessful) {
+                    lastError = "相机返回 HTTP ${response.code}：核对 IP/端口与 CCAPI 设置"
+                    return@withContext false
+                }
+                val body = response.body?.string() ?: return@withContext false
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                    ?: run { lastError = "/ccapi 返回内容不是有效 JSON"; return@withContext false }
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val verKey = keys.next()
+                    val endpoints = json.optJSONArray(verKey) ?: continue
+                    for (i in 0 until endpoints.length()) {
+                        val endpoint = endpoints.optJSONObject(i) ?: continue
+                        val path = endpoint.optString("path")
+                        val supportsGet = endpoint.optBoolean("get") ||
+                            endpoint.opt("get") == 1 ||
+                            (!endpoint.has("get") && endpoint.optString("method").equals("GET", ignoreCase = true))
+                        if (path.endsWith("/event/polling") && supportsGet) {
+                            pollingUrl = "$baseUrl$path"
+                            return@withContext true
+                        }
                     }
                 }
+                lastError = "已连通 $baseUrl/ccapi，但未发现 /event/polling；请把返回的 JSON 发给开发者"
+                false
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            lastError = "连不上 $baseUrl/ccapi：热点模式请先把手机 Wi-Fi 连到相机 SSID；" +
+                "路由器模式请让手机与相机在同一网络，并核对相机屏幕显示的 IP/端口"
             false
         }
     }

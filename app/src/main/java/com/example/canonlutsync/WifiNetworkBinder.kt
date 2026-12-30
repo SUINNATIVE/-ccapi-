@@ -49,6 +49,18 @@ class WifiNetworkBinder(
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
         connectivityManager.registerNetworkCallback(request, networkCallback)
+        rebind()
+    }
+
+    /** Re-evaluate current Wi-Fi networks (e.g. after switching to camera AP or editing camera IP). */
+    fun rebind() {
+        val ip = cameraIp()
+        val target = connectivityManager.allNetworks.firstOrNull { network ->
+            val caps = connectivityManager.getNetworkCapabilities(network)
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                matchesCameraSubnet(connectivityManager.getLinkProperties(network), ip)
+        }
+        connectivityManager.bindProcessToNetwork(target)
     }
 
     fun unbind() {

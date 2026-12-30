@@ -43,9 +43,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var ip by remember { mutableStateOf(cameraIp) }
+            var port by remember { mutableStateOf("8080") }
             var user by remember { mutableStateOf("") }
             var pass by remember { mutableStateOf("") }
-            var status by remember { mutableStateOf("未连接") }
+            var status by remember { mutableStateOf("热点模式：手机先连相机 Wi-Fi，填相机屏幕显示的 IP（通常 192.168.1.2）；路由器模式：与相机连同一 Wi-Fi") }
             var lutIntensity by remember { mutableFloatStateOf(0.85f) }
             var exposure by remember { mutableFloatStateOf(0f) }
             var contrast by remember { mutableFloatStateOf(1f) }
@@ -95,13 +96,19 @@ class MainActivity : ComponentActivity() {
                     )
                     Button(onClick = {
                         ccapiClient?.stop()
-                        val client = CanonCcapiClient(ip.trim(), 8080, user.trim(), pass.trim())
+                        wifiBinder.rebind()
+                        val client = CanonCcapiClient(
+                            ip.trim(),
+                            port.trim().toIntOrNull() ?: 8080,
+                            user.trim(),
+                            pass.trim(),
+                        )
                         ccapiClient = client
                         lifecycleScope.launch {
                             status = "连接中..."
                             val ok = client.connectAndDiscover()
                             if (ok) {
-                                status = "已连接，等待拍照..."
+                                status = "已连接（${ip.trim()}:${port.trim()}），等待拍照..."
                                 client.startSyncLoop(
                                     scope = lifecycleScope,
                                     downloadDir = File(cacheDir, "ccapi_photos"),
@@ -115,7 +122,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             } else {
-                                status = "连接失败，检查 CCAPI 与 Wi-Fi"
+                                status = client.lastError ?: "连接失败，检查 CCAPI 与 Wi-Fi"
                             }
                         }
                     }) { Text("连接") }
@@ -123,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = port, onValueChange = { port = it }, label = { Text("端口") }, modifier = Modifier.weight(1f), singleLine = true)
                     OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("账号(可选)") }, modifier = Modifier.weight(1f), singleLine = true)
                     OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text("密码(可选)") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
